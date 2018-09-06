@@ -21,7 +21,7 @@ Here "host code" refers to the C/C++ function that sets up the input and output 
 ### Function Parameters
 Each function in HIP is templated. This is to enable support for each data type. Look at the [library header file](#adding-new-function-to-the-library-header-file) section to ensure that each data type gets instantiated. 
 
-Functions should have a minimum of three parameters and be in the order: [input, output](#input--output-parameter), [device](#device-parameter). More often then not, a forth parameter is needed and called a [kernel](#kernel-parameter). This is not to be confused with the device kernel code mentioned [elsewhere](#kernel-code-code-to-run-on-GPU). This kernel plays two roles, it defines the neighborhood to which the operation will be applied, as well as a weighting for each neighboring value. Lastly, a fifth parameter that is not always provided, is used to indicate the number of times this operation should be done in sequence. Each of these parameters are described in more detail below.
+Functions should have a minimum of three parameters and be in the order: [input, output](#input--output-parameter), and [device](#device-parameter). More often then not, a forth parameter is needed and called a [kernel](#kernel-parameter). This is not to be confused with the device kernel code mentioned [elsewhere](#kernel-code-code-to-run-on-GPU). Lastly, a fifth parameter, [numIterations](#number-of-iterations-parameter) is used to indicate the number of times this operation should be done in sequence. Each of these parameters are described in more detail below.
 
 #### Input/Output Parameter
 Both input and output parameters are templated ```ImageContainer``` classes to allow the caller to use any combination of input/output types. In practice, and in the library header file, the output is often the same type as the input. But this is not strictly necessary. These two parameters hold the memory space that contains the input data (or image) and output data. The output data can be empty in which case memory for the output will be allocated within the function described here. (See [Setting Up Buffers](#setting-up-buffers)).
@@ -38,7 +38,20 @@ Another common use of the kernel is to have a shaped support. Often times this k
 
 The other most common kernel to be used is to weight the neighborhood. Take for example a Gaussian smoothing. The kernel will define the support and wights each value should contribute to the output value. This is similar to a convolution filter where the values are multiplied to the support and summed together. It is important to note here that HIP treats edges of the image differently than most other software solutions. This type of kernel needs to be treated carefully as to be energy preserving. See [Data Type & Normalization](#data-type--normalization) for further details.
 
+#### Number of Iterations Parameter
+This optional parameter is used when a operation my be desired to be run more than once in succession. For instance, one might want to smooth an image using a small structuring element in a manner close to that of a larger structuring element. This preserves a more textured edge than the equivalent large structuring element. Setting this parameter to a value greater than one will run successive iterations on a chunk while it is on the device. This mitigates memory copy overhead between each iteration.
+
+### Automatic Device Discovery
+One of the best features in HIP is the ability to dynamically adjust to the GPU hardware at runtime. This is done mainly with the ```CudaDevices``` class. The constructor of this class takes a function handle and an optional device number. Internally this class will calculate the optimal thread count for best register occupancy and retrieve the capabilities of each device. The Cuda device variable is used when setting up the data partitioning scheme and starting threads for each of the devices.
+
 ### Setting Up Buffers
+#### Output Buffer
+The function ```setUpOutIm``` takes the desired output image dimensions and the output image container pointer. This function will then check to see if memory has been allocated. If it has not, it will do so at this time.
+
+#### Creating a Partitioning Scheme
+Initially HIP was created when vRAM (or memory on the device) was quite limited. This meant that any appreciable amount of image data needed to be partitioned into chunks and loaded onto the device sequentially. This functionality still exists within HIP. Even though there are devices shipping with more than 32GB of vRAM, microscope data is ever increasing. 
+
+The function ```calculateBuffers``` is used calculate the optimal chunk size given the input dimensions, kernel dimensions, and the available device capabilities. If the first three dimensions will fit into the vRAM available to the device, there is no chunking necessary for that volume. Otherwise, chunks sizes will be calculated so that each chunk has an overlapping section. This section is large enough that the kernel will have enough support with inter-chunk communication. Currently, the forth and fifth dimensions will all be considered individual chunks. Said in another way, each chunk is at most three dimensional. This may be changed in future iterations.
 
 ### Making the Call
 
